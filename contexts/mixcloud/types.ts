@@ -60,6 +60,8 @@ export type MixcloudState = {
   shuffleMode: boolean;
   temporaryMessage: string | null;
   autoPlayBlocked: boolean;
+  /** True once the current mix's widget has completed its API handshake */
+  isWidgetReady: boolean;
 };
 
 export type MixcloudActions = {

@@ -17,6 +17,9 @@ import type {
   UseMixcloudContextStateOptions,
 } from "./types";
 
+// How many previously heard mixes Previous can step back through
+const MAX_PLAY_HISTORY = 50;
+
 declare global {
   interface Window {
     Mixcloud: any;
@@ -76,6 +79,7 @@ const useMixcloudContextState = (
     shuffleMode: false,
     temporaryMessage: null,
     autoPlayBlocked: false,
+    isWidgetReady: false,
   });
 
   // Sync state with persisted mix progress
@@ -217,6 +221,10 @@ const useMixcloudContextState = (
   // effect, so bailing out left the widget permanently unconnected.
   useEffect(() => {
     const currentKey = state.currentKey;
+    // A new mix gets a new widget, which is not ready until its handshake
+    setState((prev) =>
+      prev.isWidgetReady ? { ...prev, isWidgetReady: false } : prev,
+    );
     if (!currentKey) return;
 
     let cancelled = false;
@@ -323,6 +331,7 @@ const useMixcloudContextState = (
             }, 1000);
           }
 
+          setState((prev) => ({ ...prev, isWidgetReady: true }));
           latestRef.current.onReady?.();
         });
       }
@@ -401,11 +410,49 @@ const useMixcloudContextState = (
     playNextMix();
   }, [playNextMix]);
 
+  // Play history: every mix change (next, mix ended, shuffle, random, mix
+  // list...) records the mix being left, so Previous can go back to what was
+  // actually heard rather than the neighbouring mix in the list.
+  const historyRef = useRef<string[]>([]);
+  const lastKeyRef = useRef<string | null>(null);
+  const goingBackRef = useRef(false);
+  useEffect(() => {
+    const leftKey = lastKeyRef.current;
+    lastKeyRef.current = state.currentKey;
+    if (goingBackRef.current) {
+      // Stepping back through history: don't record the mix we just left
+      goingBackRef.current = false;
+      return;
+    }
+    if (leftKey && leftKey !== state.currentKey) {
+      const history = historyRef.current;
+      if (history[history.length - 1] !== leftKey) {
+        history.push(leftKey);
+        if (history.length > MAX_PLAY_HISTORY) history.shift();
+      }
+    }
+  }, [state.currentKey]);
+
   const previous = useCallback(() => {
+    // Go back to the most recently heard mix that is in the current list
+    // (mixes filtered out since they were heard are skipped)
+    const history = historyRef.current;
+    while (history.length > 0) {
+      const key = history.pop()!;
+      const index = state.keys.indexOf(key);
+      if (key !== state.currentKey && index !== -1) {
+        goingBackRef.current = true;
+        goToTrack(index);
+        return;
+      }
+    }
+
+    // Nothing heard before this mix: fall back to the previous one in the list
+    if (state.keys.length === 0) return;
     const prevIndex =
-      state.currentIndex === 0 ? state.keys.length - 1 : state.currentIndex - 1;
+      state.currentIndex <= 0 ? state.keys.length - 1 : state.currentIndex - 1;
     goToTrack(prevIndex);
-  }, [state.currentIndex, state.keys.length, goToTrack]);
+  }, [state.keys, state.currentKey, state.currentIndex, goToTrack]);
 
   const seek = useCallback((position: number) => {
     if (widgetRef.current) {
