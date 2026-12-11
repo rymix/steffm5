@@ -10,7 +10,7 @@ Stef.FM is a Next.js-based immersive music player application with Mixcloud inte
 
 ## Overview
 
-STEF.FM is a full-stack web application that provides an immersive music playback experience with a unique retro hardware-inspired interface. Built with Next.js 15, TypeScript, and styled-components, it features a draggable and resizable player, category filtering, mix tracking, and comprehensive touch/mouse/keyboard controls.
+STEF.FM is a full-stack web application that provides an immersive music playback experience with a unique retro hardware-inspired interface. Built with Next.js 16, React 19, TypeScript, and styled-components, it features a draggable and resizable player, category filtering, mix tracking, and comprehensive touch/mouse/keyboard controls.
 
 ## Features
 
@@ -47,7 +47,7 @@ STEF.FM is a full-stack web application that provides an immersive music playbac
 
 ### 🖥️ Technical Features
 - **Server-Side Rendering**: Next.js with API routes
-- **Database Integration**: SQLite with better-sqlite3 for mix and track storage
+- **Data**: Read-only JSON data files in `db/`, served through Next.js API routes
 - **State Management**: React Context API for Mixcloud, Theme, and Modal state
 - **TypeScript**: Full type safety throughout the application
 - **Styled Components**: CSS-in-JS with transient props for optimal performance
@@ -56,22 +56,24 @@ STEF.FM is a full-stack web application that provides an immersive music playbac
 ## Technology Stack
 
 ### Frontend
-- **Next.js 15**: React framework with App Router
-- **React 18**: UI library with hooks and context
-- **TypeScript**: Type-safe JavaScript
-- **Styled Components**: CSS-in-JS styling solution
+- **Next.js 16**: React framework (Pages Router, Turbopack)
+- **React 19**: UI library with hooks and context
+- **TypeScript 6**: Type-safe JavaScript
+- **Styled Components 6**: CSS-in-JS styling solution
+- **MUI Icons**: Icon set
 - **React Context**: Global state management
 
 ### Backend
 - **Next.js API Routes**: Server-side API endpoints
-- **better-sqlite3**: SQLite database for data persistence
-- **Node.js**: Runtime environment
+- **JSON data files**: Mix, category and background data in `db/`
+- **Node.js 22.13+**: Runtime environment (standalone server output)
 
 ### Development Tools
-- **ESLint**: Code linting with Prettier integration
-- **Jest**: Unit testing framework
+- **ESLint 10**: Code linting (flat config)
+- **Prettier**: Code formatting
+- **Stylelint**: Linting for styled-components CSS
+- **Jest 30**: Unit testing framework
 - **Testing Library**: React component testing
-- **Vite**: Fast build tooling
 
 ## Project Structure
 
@@ -103,7 +105,7 @@ steffm5/
 ## Getting Started
 
 ### Prerequisites
-- Node.js 18+ or npm 9+
+- Node.js 22.13+ (Node 24 LTS recommended) with npm
 - Git
 
 ### Installation
@@ -117,15 +119,11 @@ cd steffm5
 2. Install dependencies:
 ```bash
 npm install
-# or
-yarn install
 ```
 
 3. Run the development server:
 ```bash
 npm run dev
-# or
-yarn dev
 ```
 
 4. Open [http://localhost:3000](http://localhost:3000) in your browser
@@ -139,13 +137,15 @@ npm start
 
 ## Scripts
 
-- `npm run dev` - Start development server (Vite)
-- `npm start` - Start dev server on port 3000 with host access
-- `npm run build` - Build for production
+- `npm run dev` - Start development server (Turbopack)
+- `npm run build` - Build for production (standalone output)
+- `npm start` - Serve the production build
+- `npm run typecheck` - TypeScript type check
+- `npm run lint` / `npm run lint:fix` - Run ESLint
+- `npm run format` / `npm run format:check` - Prettier
+- `npm run stylelint` - Lint styled-components CSS
 - `npm test` - Run Jest test suite
-- `npm run eslint` - Run ESLint
-- `npm run eslint:fix` - Run ESLint with auto-fix
-- `npm run format:check` - Check Prettier formatting
+- `npm run check` - Type check, lint, format check and tests
 
 ## API Routes
 
@@ -198,33 +198,23 @@ Maps category codes to display names:
 - `"special"` → "Special"
 - `"fav"` → "Favourites"
 
-## Database Schema
+## Data
 
-### Mixes Table
-Stores mix metadata including name, category, DJ info, duration, and timestamps.
-
-### Tracks Table
-Stores track information including track name, artist, remix artist, start time, and timestamps.
-
-### Mix_Track_Link Table
-Links mixes to their tracks with ordering information.
+Mix, category and background data live in JSON files under `db/` and are loaded read-only by `db/index.ts`. Each mix record includes its tracklist.
 
 ## Deployment
 
 The application is configured for deployment to Azure Web App using GitHub Actions. See `.github/workflows/main.yml` for the CI/CD pipeline configuration.
 
 ### Build Process
-1. Install dependencies with Yarn
-2. Run build (`next build`)
-3. Run tests (Jest)
-4. Create deployment package
+1. Install dependencies (`npm ci`)
+2. Type check, lint, format check and test
+3. Build (`next build` + `post-build.js`)
+4. Package `.next/standalone` as the deployment
 5. Deploy to Azure
 
-### Environment Variables
-Configure the following in Azure Key Vault:
-- `NEXT_PUBLIC_DISCOGS_API_TOKEN`
-- `JWT_SECRET`
-- `NEXT_PUBLIC_API_URL`
+### Secrets
+The deploy job needs one GitHub secret, `STEFFM_PUBLISH_PROFILE`. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Browser Support
 

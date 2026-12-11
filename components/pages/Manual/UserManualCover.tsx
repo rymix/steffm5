@@ -14,8 +14,7 @@ export const UserManualCover: React.FC = () => {
 
   const handleNotebookClick = (
     event:
-      | React.MouseEvent<HTMLDivElement>
-      | React.KeyboardEvent<HTMLDivElement>,
+      React.MouseEvent<HTMLDivElement> | React.KeyboardEvent<HTMLDivElement>,
   ): void => {
     event.preventDefault();
     modalActions.openModal({

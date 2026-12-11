@@ -104,7 +104,7 @@ export type MixcloudActions = {
 export type MixcloudContextState = {
   state: MixcloudState;
   actions: MixcloudActions;
-  iframeRef: React.RefObject<HTMLIFrameElement>;
+  iframeRef: React.RefObject<HTMLIFrameElement | null>;
   widgetUrl: string | null;
   autoPlay: boolean;
   session: SessionState;
