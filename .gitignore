@@ -16,3 +16,4 @@ node_modules
 
 # Tetr.js Tetris game (third-party library) - now included for deployment
 # /public/tetris/
+tsconfig.tsbuildinfo

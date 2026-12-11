@@ -60,6 +60,8 @@ export type MixcloudState = {
   shuffleMode: boolean;
   temporaryMessage: string | null;
   autoPlayBlocked: boolean;
+  /** True once the current mix's widget has completed its API handshake */
+  isWidgetReady: boolean;
 };
 
 export type MixcloudActions = {
@@ -104,7 +106,7 @@ export type MixcloudActions = {
 export type MixcloudContextState = {
   state: MixcloudState;
   actions: MixcloudActions;
-  iframeRef: React.RefObject<HTMLIFrameElement>;
+  iframeRef: React.RefObject<HTMLIFrameElement | null>;
   widgetUrl: string | null;
   autoPlay: boolean;
   session: SessionState;

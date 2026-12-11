@@ -6,11 +6,18 @@ export const StyledMixcloudPlayer = styled.div`
   padding: 20px;
 `;
 
+// The Mixcloud widget drives playback but is never shown. It must stay inside
+// the viewport: off-screen or clipped cross-origin iframes are throttled by
+// Chrome and the widget never initialises its API, so playback never starts.
+// Keep it on-screen, invisible and non-interactive instead.
 export const StyledMixcloudPlayerWidget = styled.div`
-  margin-bottom: 20px;
   position: fixed;
-  bottom: -500px;
+  bottom: 0;
   left: 0;
+  width: 300px;
+  height: 120px;
+  opacity: 0;
+  pointer-events: none;
 `;
 
 export const StyledErrorMessage = styled.div`

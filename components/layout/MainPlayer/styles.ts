@@ -374,6 +374,17 @@ export const StyledVolumeDial = styled.div.attrs<StyledVolumeDialProps>(
   }),
 )<StyledVolumeDialProps>`
   position: absolute;
+  touch-action: none; /* the dial handles touch gestures itself */
+  -webkit-tap-highlight-color: transparent;
+
+  &:focus {
+    outline: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid rgb(255 170 60 / 90%);
+    outline-offset: 4px;
+  }
   top: 50%;
   left: 50%;
   width: 80px;
@@ -531,6 +542,17 @@ export const StyledModeDial = styled.div.attrs<StyledModeDialProps>(
   }),
 )<StyledModeDialProps>`
   position: absolute;
+  touch-action: none; /* the dial handles touch gestures itself */
+  -webkit-tap-highlight-color: transparent;
+
+  &:focus {
+    outline: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid rgb(255 170 60 / 90%);
+    outline-offset: 4px;
+  }
   top: 50%;
   left: 50%;
   width: 80px;
@@ -633,6 +655,7 @@ export const StyledDialLabel = styled.div.attrs<StyledDialLabelProps>(
   }),
 )<StyledDialLabelProps>`
   position: absolute;
+  cursor: pointer;
   top: 50%;
   left: 50%;
   width: 48px;
@@ -642,7 +665,6 @@ export const StyledDialLabel = styled.div.attrs<StyledDialLabelProps>(
   color: #2a2a2a;
   text-transform: uppercase;
   letter-spacing: 0.4px;
-  pointer-events: none;
   user-select: none;
 `;
 

@@ -1,4 +1,4 @@
-import { useWindowManager } from "contexts/windowManager";
+import { useOptionalWindowManager } from "contexts/windowManager";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 let currentMaxZIndex = 200;
@@ -102,7 +102,7 @@ export interface UseDraggableWindowOptions {
 
 export interface UseDraggableWindowReturn {
   // Refs
-  windowRef: React.RefObject<HTMLDivElement>;
+  windowRef: React.RefObject<HTMLDivElement | null>;
 
   // State
   scale: number;
@@ -155,15 +155,9 @@ export const useDraggableWindow = (
 
   // Window manager (optional - only if provider exists)
   // Use a ref to avoid re-running effects when windowManager changes
-  const windowManagerRef = useRef<
-    ReturnType<typeof useWindowManager> | undefined
-  >();
-  try {
-    windowManagerRef.current = useWindowManager();
-  } catch {
-    // No window manager provider - that's OK
-    windowManagerRef.current = undefined;
-  }
+  const windowManager = useOptionalWindowManager();
+  const windowManagerRef = useRef(windowManager ?? undefined);
+  windowManagerRef.current = windowManager ?? undefined;
 
   // Refs
   const windowRef = useRef<HTMLDivElement>(null);

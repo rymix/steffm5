@@ -37,6 +37,9 @@ export const useWindowManager = () => {
   return context;
 };
 
+/** Like useWindowManager, but returns null when no provider is present. */
+export const useOptionalWindowManager = () => useContext(WindowManagerContext);
+
 export const WindowManagerProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {

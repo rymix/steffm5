@@ -11,39 +11,45 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
 
       - name: Install Modules
-        run: yarn install
+        run: npm ci
 
-      - name: Format Code
-        run: npx prettier --write "**/*.{ts,tsx,js,jsx}"
+      - name: Type Check
+        run: npm run typecheck
 
-      - name: Run Build
-        run: yarn run build
+      - name: Lint
+        run: npm run lint
+
+      - name: Check Formatting
+        run: npm run format:check
 
       - name: Run Tests
-        run: yarn test
+        run: npm test
+
+      - name: Run Build
+        run: npm run build
 
       - name: Create wwwroot structure
         run: |
-          # Find where server.js is located
-          STANDALONE_DIR=$(dirname $(find .next/standalone -name "server.js" -not -path "*/node_modules/*" | head -1))
-
-          echo "Found standalone directory at: $STANDALONE_DIR"
-
-          # Copy entire standalone directory contents to wwwroot (including hidden files)
+          # post-build.js has already copied static assets and public/ into
+          # the standalone folder, which contains server.js at its root.
           mkdir -p wwwroot
-          cp -R "$STANDALONE_DIR"/. wwwroot/
-
-          echo "Contents of wwwroot:"
+          cp -R .next/standalone/. wwwroot/
           ls -la wwwroot/
 
       - name: Zip wwwroot
         run: zip -r wwwroot.zip wwwroot
 
       - name: Upload Zipped wwwroot
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wwwroot
           path: wwwroot.zip
@@ -53,7 +59,7 @@ jobs:
     needs: tests
     steps:
       - name: Download Zipped wwwroot
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: wwwroot
           path: .
@@ -61,31 +67,15 @@ jobs:
       - name: Unzip wwwroot
         run: unzip wwwroot.zip
 
-      - name: Azure Login
-        uses: azure/login@v2
-        with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
-
-      - name: Set up Key Vault Secrets
-        id: keyvault
-        run: |
-          echo "NEXT_PUBLIC_DISCOGS_API_TOKEN=$(az keyvault secret show --name NEXTPUBLICDISCOGSAPITOKEN --vault-name stef-fm-secrets --query value -o tsv)" >> $GITHUB_ENV
-          echo "JWT_SECRET=$(az keyvault secret show --name JWTSECRET --vault-name stef-fm-secrets --query value -o tsv)" >> $GITHUB_ENV
-          echo "NEXT_PUBLIC_API_URL=$(az keyvault secret show --name NEXTPUBLICAPIURL --vault-name stef-fm-secrets --query value -o tsv)" >> $GITHUB_ENV
-
       - name: Deploy to Azure Web App
-        uses: azure/webapps-deploy@v2
+        uses: azure/webapps-deploy@v3
         with:
           app-name: "steffm"
           publish-profile: ${{ secrets.STEFFM_PUBLISH_PROFILE }}
           package: wwwroot
 
-      - name: Set environment variables for Node.js
-        run: |
-          az webapp config appsettings set --name "steffm" --resource-group "Stef.FM" --settings NEXT_PUBLIC_DISCOGS_API_TOKEN=${{ env.NEXT_PUBLIC_DISCOGS_API_TOKEN }} JWT_SECRET=${{ env.JWT_SECRET }} NEXT_PUBLIC_API_URL=${{ env.NEXT_PUBLIC_API_URL }}
-
       - name: Clean up wwwroot.zip
-        uses: geekyeggo/delete-artifact@v5
+        uses: geekyeggo/delete-artifact@v6
         with:
           name: wwwroot
           failOnError: false

@@ -28,6 +28,7 @@
     "declaration-empty-line-before": null,
     "no-empty-source": null,
     "block-no-empty": null,
-    "declaration-property-value-no-unknown": null
+    "declaration-property-value-no-unknown": null,
+    "selector-no-unmatchable": null
   }
 }

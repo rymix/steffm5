@@ -17,6 +17,9 @@ import type {
   UseMixcloudContextStateOptions,
 } from "./types";
 
+// How many previously heard mixes Previous can step back through
+const MAX_PLAY_HISTORY = 50;
+
 declare global {
   interface Window {
     Mixcloud: any;
@@ -76,6 +79,7 @@ const useMixcloudContextState = (
     shuffleMode: false,
     temporaryMessage: null,
     autoPlayBlocked: false,
+    isWidgetReady: false,
   });
 
   // Sync state with persisted mix progress
@@ -183,131 +187,175 @@ const useMixcloudContextState = (
     };
   }, []);
 
-  // Initialize widget when iframe loads
-  useEffect(() => {
-    if (!scriptLoadedRef.current || !iframeRef.current || !state.currentKey)
-      return;
-
-    const initializeWidget = () => {
-      if (window.Mixcloud && iframeRef.current) {
-        widgetReadyRef.current = false; // Reset ready state
-        widgetRef.current = window.Mixcloud.PlayerWidget(iframeRef.current);
-
-        // Set up event listeners
-        widgetRef.current.ready.then(() => {
-          widgetReadyRef.current = true;
-
-          widgetRef.current.events.pause.on(() => {
-            setState((prev) => ({ ...prev, isPlaying: false }));
-            onPause?.();
-          });
-
-          widgetRef.current.events.play.on(() => {
-            setState((prev) => ({
-              ...prev,
-              isPlaying: true,
-              isLoading: false,
-            }));
-            onPlay?.();
-          });
-
-          widgetRef.current.events.ended.on(() => {
-            setState((prev) => ({ ...prev, isPlaying: false }));
-            onEnded?.();
-            // Auto-advance to next mix
-            playNextMix();
-          });
-
-          widgetRef.current.events.buffering.on(() => {
-            setState((prev) => ({ ...prev, isLoading: true }));
-          });
-
-          widgetRef.current.events.progress.on(
-            (position: number, duration: number) => {
-              setState((prev) => {
-                // Handle pending seek position
-                if (prev.pendingSeekPosition !== null && duration > 0) {
-                  // Seek to the saved position once we have duration info
-                  setTimeout(() => {
-                    if (widgetRef.current) {
-                      widgetRef.current.seek(prev.pendingSeekPosition);
-                    }
-                  }, 500); // Small delay to ensure widget is ready
-
-                  return {
-                    ...prev,
-                    position,
-                    duration,
-                    isLoading: false,
-                    pendingSeekPosition: null, // Clear the pending seek
-                  };
-                }
-
-                return {
-                  ...prev,
-                  position,
-                  duration,
-                  isLoading: false,
-                };
-              });
-
-              // Update mix progress if we have a current key and valid duration
-              if (state.currentKey && duration > 0) {
-                const status = getProgressStatus(position, duration);
-                const progressData: MixProgress = {
-                  key: state.currentKey,
-                  duration,
-                  position,
-                  lastPlayed: Date.now(),
-                  status,
-                };
-
-                setMixProgress((prev) => ({
-                  ...prev,
-                  [state.currentKey!]: progressData,
-                }));
-              }
-
-              onProgress?.(position, duration);
-            },
-          );
-
-          // Set initial volume
-          widgetRef.current.setVolume(state.volume);
-
-          // Handle pending seek position if widget just became ready
-          if (state.pendingSeekPosition !== null) {
-            setTimeout(() => {
-              if (widgetRef.current && state.pendingSeekPosition !== null) {
-                widgetRef.current.seek(state.pendingSeekPosition);
-                setState((prev) => ({ ...prev, pendingSeekPosition: null }));
-              }
-            }, 1000);
-          }
-
-          onReady?.();
-        });
-      }
-    };
-
-    // Wait for script to load
-    const checkScript = setInterval(() => {
-      if (window.Mixcloud) {
-        clearInterval(checkScript);
-        initializeWidget();
-      }
-    }, 100);
-
-    return () => clearInterval(checkScript);
-  }, [
-    state.currentKey,
+  // Latest values for the widget's event handlers. Reading these through a ref
+  // means the widget is only (re)initialised when the mix changes, not every
+  // time a callback identity changes (which happened on every progress tick).
+  const latestRef = useRef({
     onReady,
     onPlay,
     onPause,
     onEnded,
     onProgress,
     playNextMix,
-  ]);
+    getProgressStatus,
+    volume: state.volume,
+    pendingSeekPosition: state.pendingSeekPosition,
+  });
+  useEffect(() => {
+    latestRef.current = {
+      onReady,
+      onPlay,
+      onPause,
+      onEnded,
+      onProgress,
+      playNextMix,
+      getProgressStatus,
+      volume: state.volume,
+      pendingSeekPosition: state.pendingSeekPosition,
+    };
+  });
+
+  // Initialize the widget for the current mix once both the widget API script
+  // and the iframe are available. The script loads asynchronously, so this
+  // must wait for it rather than bail out: a ref change does not re-run an
+  // effect, so bailing out left the widget permanently unconnected.
+  useEffect(() => {
+    const currentKey = state.currentKey;
+    // A new mix gets a new widget, which is not ready until its handshake
+    setState((prev) =>
+      prev.isWidgetReady ? { ...prev, isWidgetReady: false } : prev,
+    );
+    if (!currentKey) return;
+
+    let cancelled = false;
+
+    const initializeWidget = () => {
+      if (window.Mixcloud && iframeRef.current) {
+        widgetReadyRef.current = false; // Reset ready state
+        const widget = window.Mixcloud.PlayerWidget(iframeRef.current);
+        widgetRef.current = widget;
+
+        // Set up event listeners
+        widget.ready.then(() => {
+          // A newer mix has replaced this widget; don't attach stale handlers
+          if (cancelled || widgetRef.current !== widget) return;
+          widgetReadyRef.current = true;
+
+          widget.events.pause.on(() => {
+            setState((prev) => ({ ...prev, isPlaying: false }));
+            latestRef.current.onPause?.();
+          });
+
+          widget.events.play.on(() => {
+            setState((prev) => ({
+              ...prev,
+              isPlaying: true,
+              isLoading: false,
+            }));
+            latestRef.current.onPlay?.();
+          });
+
+          widget.events.ended.on(() => {
+            setState((prev) => ({ ...prev, isPlaying: false }));
+            latestRef.current.onEnded?.();
+            // Auto-advance to next mix
+            latestRef.current.playNextMix();
+          });
+
+          widget.events.buffering.on(() => {
+            setState((prev) => ({ ...prev, isLoading: true }));
+          });
+
+          widget.events.progress.on((position: number, duration: number) => {
+            setState((prev) => {
+              // Handle pending seek position
+              if (prev.pendingSeekPosition !== null && duration > 0) {
+                // Seek to the saved position once we have duration info
+                setTimeout(() => {
+                  if (widgetRef.current === widget) {
+                    widget.seek(prev.pendingSeekPosition);
+                  }
+                }, 500); // Small delay to ensure widget is ready
+
+                return {
+                  ...prev,
+                  position,
+                  duration,
+                  isLoading: false,
+                  pendingSeekPosition: null, // Clear the pending seek
+                };
+              }
+
+              return {
+                ...prev,
+                position,
+                duration,
+                isLoading: false,
+              };
+            });
+
+            // Update mix progress if we have a valid duration
+            if (duration > 0) {
+              const status = latestRef.current.getProgressStatus(
+                position,
+                duration,
+              );
+              const progressData: MixProgress = {
+                key: currentKey,
+                duration,
+                position,
+                lastPlayed: Date.now(),
+                status,
+              };
+
+              setMixProgress((prev) => ({
+                ...prev,
+                [currentKey]: progressData,
+              }));
+            }
+
+            latestRef.current.onProgress?.(position, duration);
+          });
+
+          // Set initial volume
+          widget.setVolume(latestRef.current.volume);
+
+          // Handle pending seek position if widget just became ready
+          if (latestRef.current.pendingSeekPosition !== null) {
+            setTimeout(() => {
+              const seekTo = latestRef.current.pendingSeekPosition;
+              if (widgetRef.current === widget && seekTo !== null) {
+                widget.seek(seekTo);
+                setState((prev) => ({ ...prev, pendingSeekPosition: null }));
+              }
+            }, 1000);
+          }
+
+          setState((prev) => ({ ...prev, isWidgetReady: true }));
+          latestRef.current.onReady?.();
+        });
+      }
+    };
+
+    // Wait for the widget API script, and for the iframe to have navigated to
+    // Mixcloud: its contentDocument is null once it is cross-origin. Attaching
+    // earlier makes widgetApi.js post to the blank initial document, which
+    // logs a postMessage origin-mismatch error.
+    const waitForWidget = setInterval(() => {
+      const iframe = iframeRef.current;
+      if (window.Mixcloud && iframe && iframe.contentDocument === null) {
+        clearInterval(waitForWidget);
+        initializeWidget();
+      }
+    }, 100);
+
+    return () => {
+      cancelled = true;
+      clearInterval(waitForWidget);
+    };
+    // setMixProgress is a stable state setter
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.currentKey]);
 
   const play = useCallback(() => {
     if (widgetRef.current && widgetReadyRef.current) {
@@ -362,11 +410,49 @@ const useMixcloudContextState = (
     playNextMix();
   }, [playNextMix]);
 
+  // Play history: every mix change (next, mix ended, shuffle, random, mix
+  // list...) records the mix being left, so Previous can go back to what was
+  // actually heard rather than the neighbouring mix in the list.
+  const historyRef = useRef<string[]>([]);
+  const lastKeyRef = useRef<string | null>(null);
+  const goingBackRef = useRef(false);
+  useEffect(() => {
+    const leftKey = lastKeyRef.current;
+    lastKeyRef.current = state.currentKey;
+    if (goingBackRef.current) {
+      // Stepping back through history: don't record the mix we just left
+      goingBackRef.current = false;
+      return;
+    }
+    if (leftKey && leftKey !== state.currentKey) {
+      const history = historyRef.current;
+      if (history[history.length - 1] !== leftKey) {
+        history.push(leftKey);
+        if (history.length > MAX_PLAY_HISTORY) history.shift();
+      }
+    }
+  }, [state.currentKey]);
+
   const previous = useCallback(() => {
+    // Go back to the most recently heard mix that is in the current list
+    // (mixes filtered out since they were heard are skipped)
+    const history = historyRef.current;
+    while (history.length > 0) {
+      const key = history.pop()!;
+      const index = state.keys.indexOf(key);
+      if (key !== state.currentKey && index !== -1) {
+        goingBackRef.current = true;
+        goToTrack(index);
+        return;
+      }
+    }
+
+    // Nothing heard before this mix: fall back to the previous one in the list
+    if (state.keys.length === 0) return;
     const prevIndex =
-      state.currentIndex === 0 ? state.keys.length - 1 : state.currentIndex - 1;
+      state.currentIndex <= 0 ? state.keys.length - 1 : state.currentIndex - 1;
     goToTrack(prevIndex);
-  }, [state.currentIndex, state.keys.length, goToTrack]);
+  }, [state.keys, state.currentKey, state.currentIndex, goToTrack]);
 
   const seek = useCallback((position: number) => {
     if (widgetRef.current) {

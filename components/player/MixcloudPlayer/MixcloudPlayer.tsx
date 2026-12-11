@@ -14,6 +14,11 @@ import {
 } from "./styles";
 import { MixcloudPlayerProps } from "./types";
 
+const AUTO_PLAY_PROMPT_ID = "auto-play-prompt";
+// How long a newly loaded mix may take to start after its widget is ready
+// before we assume the browser blocked auto-play.
+const AUTOPLAY_GRACE_PERIOD_MS = 5000;
+
 const MixcloudPlayer: React.FC<MixcloudPlayerProps> = ({ autoPlay = true }) => {
   const {
     state,
@@ -22,12 +27,13 @@ const MixcloudPlayer: React.FC<MixcloudPlayerProps> = ({ autoPlay = true }) => {
     widgetUrl,
     autoPlay: autoPlayEnabled,
   } = useMixcloud();
+  const { setAutoPlayBlocked } = actions;
   const modal = useModal();
+  const { openModal, closeModal } = modal.actions;
   const initializedRef = useRef(false);
   const autoPlayTriggeredRef = useRef(false);
-  const currentKeyRef = useRef<string | null>(null);
-  const hasPlayedOnceRef = useRef(false); // Track if we've had successful playback
-  const promptShownForKeysRef = useRef<Set<string>>(new Set()); // Track which mixes we've shown prompt for
+  const hasPlayedOnceRef = useRef(false); // Whether anything has played yet
+  const startedKeyRef = useRef<string | null>(null); // Last mix that played
 
   // Initialize by loading all mixes with random starting point (client-side only)
   useEffect(() => {
@@ -51,106 +57,91 @@ const MixcloudPlayer: React.FC<MixcloudPlayerProps> = ({ autoPlay = true }) => {
     }
   }, []); // Empty dependency array - only run on mount
 
-  // Auto-start playback when widget is ready and autoPlay is enabled (only once)
+  // Initial auto-start: the widget URL already requests autoplay; once the
+  // widget is ready (and can accept commands), ask it to play once as well.
   useEffect(() => {
     if (
       autoPlay &&
-      !state.isLoadingMixes &&
-      state.currentKey &&
+      state.isWidgetReady &&
       !state.isPlaying &&
       !autoPlayTriggeredRef.current
     ) {
-      // Small delay to ensure widget is fully loaded
-      const timer = setTimeout(() => {
-        actions.play();
-        autoPlayTriggeredRef.current = true; // Prevent re-triggering
-      }, 1000);
-      return () => clearTimeout(timer);
+      autoPlayTriggeredRef.current = true;
+      actions.play();
     }
-  }, [
-    autoPlay,
-    state.isLoadingMixes,
-    state.currentKey,
-    state.isPlaying,
-    actions,
-  ]);
+  }, [autoPlay, state.isWidgetReady, state.isPlaying, actions]);
 
-  // Track when playback starts (to know we're past initial load)
+  // Record playback: whether anything has played yet, and which mix
   useEffect(() => {
     if (state.isPlaying) {
       hasPlayedOnceRef.current = true;
+      startedKeyRef.current = state.currentKey;
     }
-  }, [state.isPlaying]);
+  }, [state.isPlaying, state.currentKey]);
 
-  // Auto-play detection: Detect when a new mix loads but doesn't auto-play
+  // Blocked auto-play detection. After a mix change (not the initial load,
+  // where the visitor has the normal Play button), the new widget should start
+  // by itself. Give it a grace period measured from when the widget is ready,
+  // the earliest point it can play; only then assume the browser blocked it.
   useEffect(() => {
-    // Only check if:
-    // 1. AutoPlay is enabled
-    // 2. Mix has loaded (not loading)
-    // 3. Current key has changed (new mix)
-    // 4. Not currently playing
-    // 5. We've had successful playback before (not initial load)
-    // 6. Haven't already shown prompt for this mix
     if (
-      autoPlayEnabled &&
-      !state.isLoadingMixes &&
-      state.currentKey &&
-      currentKeyRef.current !== state.currentKey &&
-      !state.isPlaying &&
-      hasPlayedOnceRef.current && // Only after initial playback
-      !promptShownForKeysRef.current.has(state.currentKey) // Only once per mix
+      !autoPlayEnabled ||
+      !hasPlayedOnceRef.current ||
+      !state.currentKey ||
+      !state.isWidgetReady ||
+      state.isPlaying ||
+      startedKeyRef.current === state.currentKey // started, then paused
     ) {
-      // Wait 2 seconds to see if playback starts automatically
-      const timer = setTimeout(() => {
-        // If still not playing after 2 seconds, auto-play is blocked
-        if (!state.isPlaying && state.currentKey) {
-          actions.setAutoPlayBlocked(true);
-          // Mark that we've shown the prompt for this mix
-          promptShownForKeysRef.current.add(state.currentKey);
-        }
-      }, 2000);
-
-      // Update the ref to track this mix
-      currentKeyRef.current = state.currentKey;
-
-      return () => clearTimeout(timer);
+      return;
     }
-
-    // Update ref when key changes
-    if (state.currentKey !== currentKeyRef.current) {
-      currentKeyRef.current = state.currentKey;
-    }
-
-    // Clear blocked state when playback starts
-    if (state.isPlaying && state.autoPlayBlocked) {
-      actions.setAutoPlayBlocked(false);
-    }
+    const timer = setTimeout(
+      () => setAutoPlayBlocked(true),
+      AUTOPLAY_GRACE_PERIOD_MS,
+    );
+    return () => clearTimeout(timer);
   }, [
     autoPlayEnabled,
-    state.isLoadingMixes,
     state.currentKey,
+    state.isWidgetReady,
     state.isPlaying,
-    state.autoPlayBlocked,
-    actions,
+    setAutoPlayBlocked,
   ]);
 
-  // Open AutoPlayPrompt modal when auto-play is blocked
+  // autoPlayBlocked is a one-shot trigger: show the prompt, then reset it.
+  // If another modal is open (e.g. Driving Mode, which has its own play
+  // button), don't cover it.
   useEffect(() => {
-    if (state.autoPlayBlocked && !modal.state.isOpen) {
-      modal.actions.openModal({
-        id: "auto-play-prompt",
+    if (!state.autoPlayBlocked) return;
+    setAutoPlayBlocked(false);
+    if (!modal.state.isOpen) {
+      openModal({
+        id: AUTO_PLAY_PROMPT_ID,
         title: "Tap to Continue Playing",
         component: <AutoPlayPrompt />,
       });
     }
-  }, [state.autoPlayBlocked, modal.state.isOpen, modal.actions]);
+  }, [
+    state.autoPlayBlocked,
+    modal.state.isOpen,
+    openModal,
+    setAutoPlayBlocked,
+  ]);
 
-  // Clear autoPlayBlocked when modal closes (so it doesn't reopen)
+  // Playback started (by itself, or from any control): the prompt is moot
   useEffect(() => {
-    if (!modal.state.isOpen && state.autoPlayBlocked) {
-      actions.setAutoPlayBlocked(false);
+    if (
+      state.isPlaying &&
+      modal.state.isOpen &&
+      modal.state.currentContent?.id === AUTO_PLAY_PROMPT_ID
+    ) {
+      closeModal();
     }
-  }, [modal.state.isOpen, state.autoPlayBlocked, actions]);
+  }, [
+    state.isPlaying,
+    modal.state.isOpen,
+    modal.state.currentContent?.id,
+    closeModal,
+  ]);
 
   if (state.isLoadingMixes) {
     return <LoadingMessage message="Loading mixes..." fullScreen />;
@@ -175,10 +166,12 @@ const MixcloudPlayer: React.FC<MixcloudPlayerProps> = ({ autoPlay = true }) => {
     <StyledMixcloudPlayer>
       {/* Mixcloud Widget */}
       {widgetUrl && (
-        <StyledMixcloudPlayerWidget>
+        <StyledMixcloudPlayerWidget aria-hidden="true">
           <StyledPlayerIframe
             key={state.currentKey} // Force re-render when track changes
             ref={iframeRef}
+            title="Mixcloud player"
+            tabIndex={-1}
             width="100%"
             height="120"
             src={widgetUrl}
