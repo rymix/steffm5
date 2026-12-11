@@ -175,10 +175,12 @@ const MixcloudPlayer: React.FC<MixcloudPlayerProps> = ({ autoPlay = true }) => {
     <StyledMixcloudPlayer>
       {/* Mixcloud Widget */}
       {widgetUrl && (
-        <StyledMixcloudPlayerWidget>
+        <StyledMixcloudPlayerWidget aria-hidden="true">
           <StyledPlayerIframe
             key={state.currentKey} // Force re-render when track changes
             ref={iframeRef}
+            title="Mixcloud player"
+            tabIndex={-1}
             width="100%"
             height="120"
             src={widgetUrl}
