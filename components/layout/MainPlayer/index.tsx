@@ -6,6 +6,14 @@ import MixcloudConnected from "@/components/player/MixcloudConnected";
 import PlaybackButtons from "@/components/ui/PlaybackButtons";
 import { useCurrentTrack } from "hooks/useCurrentTrack";
 import { useDraggableWindow } from "hooks/useDraggableWindow";
+import {
+  CATEGORY_LABELS,
+  CATEGORY_VALUES,
+  categoryAngle,
+  useCategoryDial,
+  useVolumeDial,
+  VOLUME_MAX_ANGLE,
+} from "hooks/usePlayerDials";
 import { useTrackDisplayName } from "hooks/useTrackDisplayName";
 
 import {
@@ -64,8 +72,9 @@ DisplayContent.displayName = "DisplayContent";
 const MainPlayer: React.FC = () => {
   const { state, actions } = useMixcloud();
 
-  const volumeMaxAngle = 150;
-  const modeMaxAngle = 115;
+  // Dials
+  const volumeDial = useVolumeDial();
+  const categoryDial = useCategoryDial({ announce: true });
 
   // Button LED states
   const [shuffleLEDActive, setShuffleLEDActive] = useState<boolean>(false);
@@ -98,14 +107,6 @@ const MainPlayer: React.FC = () => {
 
   const previousLayoutRef = useRef<"mobile" | "desktop">("desktop");
 
-  // Dial refs
-  const isDraggingVolumeRef = useRef(false);
-  const isDraggingModeRef = useRef(false);
-  const lastYRef = useRef(0);
-  const currentRotationRef = useRef(-volumeMaxAngle);
-  const volumeDialRef = useRef<HTMLDivElement>(null);
-  const modeDialRef = useRef<HTMLDivElement>(null);
-
   // Display refs
   const displayTextRef = useRef<HTMLDivElement | null>(null);
   const displayProgressRef = useRef<HTMLDivElement | null>(null);
@@ -113,41 +114,12 @@ const MainPlayer: React.FC = () => {
   const animationFrameRef = useRef<number | null>(null);
   const statePositionRef = useRef(state.position);
   const stateDurationRef = useRef(state.duration);
-  const isUserChangingDialRef = useRef(false);
-
-  const volumeRotation = (state.volume * 2 - 1) * volumeMaxAngle;
-
-  const [modeStep, setModeStep] = useState<number>(0);
-  const modeLabels = ["All", "Adv", "Shoes", "Cock", "Spec", "Fav"];
-  const categoryValues = ["", "aidm", "mpos", "cocksoup", "special", "fav"];
-  const modeTotalRange = modeMaxAngle * 2;
-  const modeStepAngle = modeTotalRange / 5;
 
   // Update refs
   useEffect(() => {
     statePositionRef.current = state.position;
     stateDurationRef.current = state.duration;
   }, [state.position, state.duration]);
-
-  // Initialize dial position
-  useEffect(() => {
-    const currentCategory = state.filters.category || "";
-    const categoryIndex = categoryValues.indexOf(currentCategory);
-    if (categoryIndex !== -1) {
-      setModeStep(categoryIndex);
-    }
-  }, []);
-
-  // Sync dial with category
-  useEffect(() => {
-    if (isUserChangingDialRef.current) return;
-
-    const currentCategory = state.filters.category || "";
-    const categoryIndex = categoryValues.indexOf(currentCategory);
-    if (categoryIndex !== -1 && categoryIndex !== modeStep) {
-      setModeStep(categoryIndex);
-    }
-  }, [state.filters.category, categoryValues, modeStep]);
 
   // Detect volume mute
   const prevVolumeRef = useRef(state.volume);
@@ -157,34 +129,6 @@ const MainPlayer: React.FC = () => {
     }
     prevVolumeRef.current = state.volume;
   }, [state.volume, actions]);
-
-  // Apply category filter
-  useEffect(() => {
-    if (!isUserChangingDialRef.current) return;
-
-    const categoryValue = categoryValues[modeStep];
-    const currentCategory = state.filters.category || "";
-
-    if (categoryValue !== currentCategory) {
-      actions.updateFilter("category", categoryValue);
-      const filtersWithCategory = {
-        ...state.filters,
-        category: categoryValue,
-      };
-      const cleanFilters = Object.fromEntries(
-        Object.entries(filtersWithCategory).filter(
-          ([_, value]) => value?.trim() !== "",
-        ),
-      );
-      actions.applyFilters(cleanFilters);
-
-      // Show category change message
-      const categoryName = getCategoryName(categoryValue);
-      actions.showTemporaryMessage(`*** Category: ${categoryName} ***`);
-    }
-
-    isUserChangingDialRef.current = false;
-  }, [modeStep, categoryValues, state.filters, actions]);
 
   // Get current mix and track
   const currentMix = actions.getCurrentMix();
@@ -211,83 +155,6 @@ const MainPlayer: React.FC = () => {
     }
     return (trackName + "!***!").repeat(3);
   }, [trackName, state.temporaryMessage]);
-
-  // Volume dial handlers
-  const handleVolumeMouseDown = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    isDraggingVolumeRef.current = true;
-    lastYRef.current = e.clientY;
-    currentRotationRef.current = volumeRotation;
-  };
-
-  const handleVolumeMouseMove = (e: MouseEvent) => {
-    if (!isDraggingVolumeRef.current) return;
-
-    const deltaY = lastYRef.current - e.clientY;
-    lastYRef.current = e.clientY;
-
-    const newRotation = currentRotationRef.current + deltaY;
-
-    const constrainedDegrees = Math.max(
-      -volumeMaxAngle,
-      Math.min(volumeMaxAngle, newRotation),
-    );
-    currentRotationRef.current = constrainedDegrees;
-
-    const newVolume = (constrainedDegrees / volumeMaxAngle + 1) / 2;
-    actions.setVolume(newVolume);
-  };
-
-  const handleVolumeMouseUp = () => {
-    isDraggingVolumeRef.current = false;
-  };
-
-  // Mode dial handlers
-  const handleModeMouseDown = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    isDraggingModeRef.current = true;
-    lastYRef.current = e.clientY;
-  };
-
-  const handleModeMouseMove = (e: MouseEvent) => {
-    if (!isDraggingModeRef.current) return;
-
-    const deltaY = lastYRef.current - e.clientY;
-
-    if (Math.abs(deltaY) >= 30) {
-      const direction = deltaY > 0 ? 1 : -1;
-      const newStep = Math.max(0, Math.min(5, modeStep + direction));
-      isUserChangingDialRef.current = true;
-      setModeStep(newStep);
-      lastYRef.current = e.clientY;
-    }
-  };
-
-  const handleModeMouseUp = () => {
-    isDraggingModeRef.current = false;
-  };
-
-  const handleVolumeWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const delta = -e.deltaY * 0.2;
-    const newRotation = volumeRotation + delta;
-    const constrainedDegrees = Math.max(
-      -volumeMaxAngle,
-      Math.min(volumeMaxAngle, newRotation),
-    );
-    const newVolume = (constrainedDegrees / volumeMaxAngle + 1) / 2;
-    actions.setVolume(newVolume);
-  };
-
-  const handleModeWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const direction = e.deltaY < 0 ? 1 : -1;
-    const newStep = Math.max(0, Math.min(5, modeStep + direction));
-    isUserChangingDialRef.current = true;
-    setModeStep(newStep);
-  };
 
   // Button handlers
 
@@ -397,26 +264,6 @@ const MainPlayer: React.FC = () => {
     };
   }, [scrollText, state.temporaryMessage]);
 
-  // Mouse move listeners
-  useEffect(() => {
-    const moveHandler = (e: MouseEvent) => {
-      handleVolumeMouseMove(e);
-      handleModeMouseMove(e);
-    };
-    const upHandler = () => {
-      handleVolumeMouseUp();
-      handleModeMouseUp();
-    };
-
-    document.addEventListener("mousemove", moveHandler);
-    document.addEventListener("mouseup", upHandler);
-
-    return () => {
-      document.removeEventListener("mousemove", moveHandler);
-      document.removeEventListener("mouseup", upHandler);
-    };
-  }, [modeStep]);
-
   return (
     <>
       <GlobalFonts />
@@ -469,15 +316,14 @@ const MainPlayer: React.FC = () => {
           <StyledDialContainer>
             <StyledVolumeDialWrapper>
               {Array.from({ length: 11 }).map((_, i) => {
-                const angle = -volumeMaxAngle + (i * (volumeMaxAngle * 2)) / 10;
+                const angle =
+                  -VOLUME_MAX_ANGLE + (i * (VOLUME_MAX_ANGLE * 2)) / 10;
                 return <StyledDialTick key={i} $angle={angle} />;
               })}
               <StyledVolumeDialShadow />
               <StyledVolumeDial
-                ref={volumeDialRef}
-                $rotation={volumeRotation}
-                onMouseDown={handleVolumeMouseDown}
-                onWheel={handleVolumeWheel}
+                $rotation={volumeDial.rotation}
+                {...volumeDial.dialProps}
               />
             </StyledVolumeDialWrapper>
             <StyledDialLabelText>Volume</StyledDialLabelText>
@@ -485,24 +331,21 @@ const MainPlayer: React.FC = () => {
 
           <StyledDialContainer>
             <StyledModeDialWrapper>
-              {modeLabels.map((label, i) => {
-                const angle = -modeMaxAngle + i * modeStepAngle;
-                return (
-                  <StyledDialLabel
-                    key={i}
-                    $angle={angle}
-                    $active={modeStep === i}
-                  >
-                    {label}
-                  </StyledDialLabel>
-                );
-              })}
+              {CATEGORY_LABELS.map((label, i) => (
+                <StyledDialLabel
+                  key={label}
+                  $angle={categoryAngle(i)}
+                  $active={categoryDial.step === i}
+                  onClick={() => categoryDial.selectCategory(i)}
+                  title={getCategoryName(CATEGORY_VALUES[i])}
+                >
+                  {label}
+                </StyledDialLabel>
+              ))}
               <StyledModeDialShadow />
               <StyledModeDial
-                ref={modeDialRef}
-                $rotation={-modeMaxAngle + modeStep * modeStepAngle}
-                onMouseDown={handleModeMouseDown}
-                onWheel={handleModeWheel}
+                $rotation={categoryDial.rotation}
+                {...categoryDial.dialProps}
               />
             </StyledModeDialWrapper>
             <StyledDialLabelText>Category</StyledDialLabelText>
