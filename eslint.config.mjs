@@ -1,157 +1,98 @@
-import js from "@eslint/js";
-import typescriptEslint from "@typescript-eslint/eslint-plugin";
-import typescriptParser from "@typescript-eslint/parser";
-import _import from "eslint-plugin-import";
-import jest from "eslint-plugin-jest";
-import prettier from "eslint-plugin-prettier";
-import react from "eslint-plugin-react";
+import { defineConfig, globalIgnores } from "eslint/config";
+import prettierConfig from "eslint-config-prettier/flat";
+import importX from "eslint-plugin-import-x";
 import reactHooks from "eslint-plugin-react-hooks";
 import simpleImportSort from "eslint-plugin-simple-import-sort";
-import sonarjs from "eslint-plugin-sonarjs";
 import testingLibrary from "eslint-plugin-testing-library";
-import unicorn from "eslint-plugin-unicorn";
 import globals from "globals";
+import tseslint from "typescript-eslint";
 
-const config = [
-  {
-    ignores: [
-      "**/.DS_Store",
-      "**/.next",
-      "**/build",
-      "**/node_modules",
-      "**/out",
-      "**/public",
-      "**/*.config.js",
-      "**/demo",
-      "**/dist",
-    ],
-  },
+import js from "@eslint/js";
+import nextPlugin from "@next/eslint-plugin-next";
+
+export default defineConfig([
+  globalIgnores([
+    "**/.next",
+    "**/build",
+    "**/out",
+    "**/public",
+    "**/experiments",
+    "next-env.d.ts",
+  ]),
+
   js.configs.recommended,
+  tseslint.configs.recommended,
+
   {
-    files: ["**/*.{ts,tsx,js,jsx}"],
+    files: ["**/*.{ts,tsx,js,jsx,mjs}"],
     plugins: {
-      "@typescript-eslint": typescriptEslint,
-      import: _import,
-      jest,
-      prettier,
-      react,
+      "@next/next": nextPlugin,
+      "import-x": importX,
       "react-hooks": reactHooks,
       "simple-import-sort": simpleImportSort,
-      sonarjs,
-      "testing-library": testingLibrary,
-      unicorn,
     },
     languageOptions: {
-      parser: typescriptParser,
-      ecmaVersion: "latest",
-      sourceType: "module",
-      parserOptions: {
-        ecmaFeatures: {
-          jsx: true,
-        },
-      },
       globals: {
         ...globals.browser,
-        ...globals.jest,
         ...globals.node,
-        React: "readonly",
-        JSX: "readonly",
-        NodeJS: "readonly",
-      },
-    },
-    settings: {
-      react: {
-        version: "detect",
-      },
-      "import/resolver": {
-        typescript: {
-          alwaysTryTypes: true,
-          project: "./tsconfig.json",
-        },
-        node: {
-          extensions: [".js", ".jsx", ".ts", ".tsx"],
-        },
       },
     },
     rules: {
-      // Prettier
-      "prettier/prettier": [
-        "error",
-        {
-          endOfLine: "lf",
-          trailingComma: "all",
-          singleQuote: false,
-          printWidth: 80,
-        },
-      ],
+      ...nextPlugin.configs.recommended.rules,
+
+      // Hooks: catch conditional hooks and stale closures
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "warn",
 
       // TypeScript
+      "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-unused-vars": [
         "error",
         {
           ignoreRestSiblings: true,
           argsIgnorePattern: "^_",
           varsIgnorePattern: "^_",
+          caughtErrors: "none",
         },
       ],
 
-      // Import/Export
-      "import/extensions": "off",
-      "import/prefer-default-export": "off",
-      "import/no-relative-parent-imports": "off", // Disabled - using absolute imports via TypeScript paths
-      "import/no-useless-path-segments": [
-        "error",
-        {
-          noUselessIndex: true,
-        },
-      ],
+      // Imports
+      "import-x/no-useless-path-segments": ["error", { noUselessIndex: true }],
       "simple-import-sort/exports": "error",
       "simple-import-sort/imports": [
         "error",
         {
           groups: [
-            // External packages come first
+            // External packages
             ["^\\w"],
-            // Internal absolute imports
+            // Internal absolute imports (tsconfig paths)
             ["^@/", "^db", "^components/", "^hooks/", "^pages/", "^styles/"],
             // Relative imports
             ["^\\."],
           ],
         },
       ],
-
-      // React
-      "react/jsx-filename-extension": [
-        "error",
-        {
-          extensions: [".tsx"],
-        },
-      ],
-      "react/jsx-props-no-spreading": "off",
-      "react/require-default-props": "off",
-      "react/jsx-uses-react": "off",
-      "react/react-in-jsx-scope": "off",
-
-      // General
-      "no-console": "off",
-      "no-unused-vars": [
-        "error",
-        {
-          argsIgnorePattern: "^_",
-          varsIgnorePattern: "^_",
-        },
-      ],
-
-      // Testing
-      "testing-library/prefer-screen-queries": "error",
-      "testing-library/render-result-naming-convention": "error",
-
-      // Unicorn (selective)
-      "unicorn/filename-case": "off",
-      "unicorn/prefer-module": "off",
-      "unicorn/prevent-abbreviations": "off",
     },
   },
-];
 
-export default config;
+  // CommonJS scripts
+  {
+    files: ["**/*.js"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
+  },
+
+  // Tests
+  {
+    files: ["tests/**", "**/*.{test,spec}.{ts,tsx}"],
+    ...testingLibrary.configs["flat/react"],
+    languageOptions: { globals: globals.jest },
+    rules: {
+      ...testingLibrary.configs["flat/react"].rules,
+      // The player tests inspect the Mixcloud iframe markup directly
+      "testing-library/no-node-access": "off",
+    },
+  },
+
+  // Must be last: turns off rules that conflict with Prettier
+  prettierConfig,
+]);

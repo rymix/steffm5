@@ -47,19 +47,15 @@ const MixList: React.FC = () => {
   const { state, actions } = useMixcloud();
   const modalThemeMode = useModalTheme();
   const [mixStates, setMixStates] = useState<Record<string, MixItemState>>({});
-
-  // Early return if context is not properly initialized
-  if (!state || !actions) {
-    return <div>Loading...</div>;
-  }
+  const mixData = state?.mixData;
 
   const getMixByKey = useCallback(
     (key: string) => {
       // Remove the /rymixxx/ prefix and trailing / to match with original mixcloudKey
       const originalKey = key.replace(/^\/rymixxx\/|\/$/g, "");
-      return state.mixData?.find((mix) => mix.mixcloudKey === originalKey);
+      return mixData?.find((mix) => mix.mixcloudKey === originalKey);
     },
-    [state.mixData],
+    [mixData],
   );
 
   const toggleExpanded = useCallback(
@@ -144,6 +140,11 @@ const MixList: React.FC = () => {
     }
     return `${minutes}m`;
   }, []);
+
+  // Guard after all hooks so hook order stays stable between renders
+  if (!state || !actions) {
+    return <div>Loading...</div>;
+  }
 
   // Show loading state while mixes are being loaded
   if (state.isLoadingMixes) {

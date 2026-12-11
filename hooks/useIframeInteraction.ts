@@ -15,7 +15,7 @@ import { useEffect } from "react";
  * @param setGameFocus - Callback to set game focus state
  */
 export function useIframeInteraction(
-  iframeRef: RefObject<HTMLIFrameElement>,
+  iframeRef: RefObject<HTMLIFrameElement | null>,
   isVisible: boolean,
   bringToFront: () => void,
   setGameFocus: (_focused: boolean) => void,

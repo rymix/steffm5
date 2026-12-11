@@ -1,26 +1,39 @@
-name: Main Build, Test and Deploy
+name: Develop Build and Test
 
 on:
   push:
     branches:
       - develop
+  pull_request:
   workflow_dispatch:
 
 jobs:
-  tests:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
 
       - name: Install Modules
-        run: yarn install
+        run: npm ci
 
-      - name: Format Code
-        run: npx prettier --write "**/*.{ts,tsx,js,jsx}"
+      - name: Type Check
+        run: npm run typecheck
 
-      - name: Run Build
-        run: yarn run build
+      - name: Lint
+        run: npm run lint
+
+      - name: Check Formatting
+        run: npm run format:check
 
       - name: Run Tests
-        run: yarn test
+        run: npm test
+
+      - name: Run Build
+        run: npm run build
